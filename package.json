@@ -1,0 +1,10 @@
+{
+  "name": "kavach-test-analysis-tool",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Browser-based tool that builds Kavach field-test workbooks with Distance vs Speed graphs and Braking V&D.",
+  "scripts": {
+    "dev": "npx vercel dev",
+    "deploy": "npx vercel --prod"
+  }
+}

@@ -1,0 +1,570 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Kavach Test Analysis Tool</title>
+<style>
+:root{--bg:#f6f7f9;--card:#fff;--tx:#1f2937;--mu:#6b7280;--bd:#d9dde3;--ac:#158466;--ac2:#0f6650;--er:#b42318;--ok:#067647;--wn:#b54708}
+@media(prefers-color-scheme:dark){:root{--bg:#14171b;--card:#1d2127;--tx:#e6e8eb;--mu:#9aa3ad;--bd:#343a42;--ac:#2bb08f;--ac2:#35c4a0;--er:#f97066;--ok:#47cd89;--wn:#fdb022}}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--tx);font:14px/1.5 system-ui,Segoe UI,Arial,sans-serif}
+main{max-width:1200px;margin:0 auto;padding:24px 16px 60px}h1{font-size:22px;margin:0 0 4px}p.sub{color:var(--mu);margin:0 0 18px}
+.card{background:var(--card);border:1px solid var(--bd);border-radius:10px;padding:16px;margin-bottom:16px}h2{font-size:15px;margin:0 0 10px}
+.up{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:14px}.up>div{border:1px dashed var(--bd);border-radius:8px;padding:12px}
+.up b{display:block;margin-bottom:6px}.msg{padding:8px 10px;border-radius:8px;margin:8px 0 0;border:1px solid var(--bd);font-size:13px}.msg.err{color:var(--er);border-color:var(--er)}.msg.ok{color:var(--ok);border-color:var(--ok)}.msg.info{color:var(--mu)}
+table{width:100%;border-collapse:collapse}th,td{text-align:left;padding:6px 8px;border-bottom:1px solid var(--bd);vertical-align:top}th{font-size:12px;color:var(--mu);font-weight:600}
+td.nm{font-weight:600;white-space:nowrap}td.ev{font-size:12px;color:var(--mu)}.warn{color:var(--wn)}.sc{opacity:.85}
+input,select,textarea{font:inherit;color:var(--tx);background:var(--bg);border:1px solid var(--bd);border-radius:6px;padding:5px 7px;max-width:100%}td input:not([type=checkbox]){width:110px}td input[type=number]{width:80px}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px}label{display:block;font-size:12px;color:var(--mu)}label input,label select{display:block;width:100%;margin-top:2px}
+details summary{cursor:pointer;font-weight:600}button{font:inherit;font-weight:600;color:#fff;background:var(--ac);border:0;border-radius:8px;padding:10px 20px;cursor:pointer}button:hover:not(:disabled){background:var(--ac2)}button:disabled{opacity:.5;cursor:not-allowed}
+.tw{overflow-x:auto}.legend span{display:inline-block;width:12px;height:12px;border-radius:2px;margin:0 4px -2px 10px}
+</style></head><body><main>
+<h1>Kavach Test Analysis Tool</h1>
+<p class="sub">Builds the field-test workbook from the SHM data: separates each test listed in the Test Scenario sheet, renames sheets by station code, creates Distance vs Speed graphs and fills Braking V&amp;D. Everything runs in your browser; no file is uploaded.</p>
+<div class="card"><h2>1. Input files</h2>
+<div class="up">
+<div><b>SHM data (.xlsx)</b><input id="f1" type="file" accept=".xlsx"><div id="m1" class="msg" hidden></div></div>
+<div><b>Kavach SIM report (.xls / .xlsx)</b><input id="f2" type="file" accept=".xls,.xlsx"><div id="m2" class="msg" hidden></div></div>
+<div><b>Test scenarios (.ods / .xlsx / .txt)</b><input id="f3" type="file" accept=".ods,.xlsx,.xls,.txt,.csv"><div id="m3" class="msg" hidden></div>
+<details style="margin-top:8px"><summary style="font-weight:400">or paste the WhatsApp text</summary><textarea id="paste" rows="5" style="width:100%;margin-top:6px" placeholder="NNW UP Home Spad test: ..."></textarea></details></div>
+</div>
+<details style="margin-top:14px"><summary>Analysis and output settings</summary>
+<div class="grid" style="margin-top:12px">
+<label>Rows kept above first FSB<input id="pre" type="number" min="0" value="10"></label>
+<label>UP direction in SHM = Traffic Dir<select id="dirUp"><option value="REV">REV (DOWN = FWD)</option><option value="FWD">FWD (DOWN = REV)</option></select></label>
+<label>Manual test time tolerance (min)<input id="tol" type="number" step="0.5" value="2"></label>
+<label>Chart X (cm)<input id="px" type="number" step="0.01" value="16.33"></label>
+<label>Chart Y (cm)<input id="py" type="number" step="0.01" value="3.92"></label>
+<label>Chart width (cm)<input id="pw" type="number" step="0.01" value="19.64"></label>
+<label>Chart height (cm)<input id="ph" type="number" step="0.01" value="11.00"></label>
+<label>Chart title suffix<input id="tsuf" placeholder="(none)"></label>
+<label>SPAD remark heading<input id="rh1" value="Loco Stopped distance"></label>
+<label>Loopline remark heading<input id="rh2" value="Loco Speed at Turnout point"></label></div>
+<label style="margin-top:10px">Loopline remark ({speed} = speed at turnout point, {dist} = distance before it)<textarea id="lrem" rows="2" style="width:100%">Loco Speed reduced to {speed}kmph at a distance of {dist}m before commencement of Turnout point</textarea></label>
+<label style="margin-top:10px;display:flex;gap:8px;align-items:center"><input id="merge" type="checkbox" style="width:auto;margin:0"> Braking V&amp;D: one row per test (first application to last release) instead of one row per brake cycle</label>
+</details>
+<p style="margin:14px 0 0"><button id="analyse" disabled>2. Analyse</button></p><div id="m4" class="msg" hidden></div></div>
+<div id="prev" hidden><div class="card"><h2>3. Detected tests</h2>
+<div class="tw"><table><thead><tr><th></th><th>Test</th><th>Station ID</th><th>Sheet name</th><th>Signal</th><th>Start row</th><th>End row</th><th>Found in SHM data</th></tr></thead><tbody id="tbody"></tbody></table></div>
+<p class="legend" style="margin:10px 0 0;color:var(--mu)">Rows are SHM sheet row numbers (editable). Highlights:<span style="background:#FFFF00"></span>brake application / release<span style="background:#00B050"></span>zero speed (SPAD) / turnout point (Loopline)</p></div>
+<div class="card"><h2>4. Generate</h2><p id="count" style="color:var(--mu);margin-top:0"></p><button id="go">Generate &amp; download .xlsx</button><div id="m5" class="msg" hidden></div></div></div>
+</main>
+<script>
+/* ========== CORE (no DOM) : zip, xlsx read, analysis, xlsx write ========== */
+const TD=new TextDecoder(), TE=new TextEncoder();
+const CRC_T=(()=>{const t=new Uint32Array(256);for(let n=0;n<256;n++){let c=n;for(let k=0;k<8;k++)c=c&1?0xEDB88320^(c>>>1):c>>>1;t[n]=c>>>0}return t})();
+function crc32(u){let c=0xFFFFFFFF;for(let i=0;i<u.length;i++)c=CRC_T[(c^u[i])&255]^(c>>>8);return(c^0xFFFFFFFF)>>>0}
+async function pipe(u8,stream){const out=new Response(stream.readable).arrayBuffer();const w=stream.writable.getWriter();w.write(u8);w.close();return new Uint8Array(await out)}
+const inflateRaw=u=>pipe(u,new DecompressionStream('deflate-raw'));
+const deflateRaw=u=>pipe(u,new CompressionStream('deflate-raw'));
+async function unzip(buf){
+  const u=new Uint8Array(buf),dv=new DataView(u.buffer,u.byteOffset,u.byteLength);
+  let e=-1;for(let i=u.length-22;i>=Math.max(0,u.length-65600);i--){if(dv.getUint32(i,true)===0x06054b50){e=i;break}}
+  if(e<0)throw new Error('Not a valid .xlsx (zip) file');
+  const n=dv.getUint16(e+10,true);let p=dv.getUint32(e+16,true);const files=new Map();
+  for(let i=0;i<n;i++){
+    if(dv.getUint32(p,true)!==0x02014b50)throw new Error('Corrupt zip directory');
+    const method=dv.getUint16(p+10,true),csize=dv.getUint32(p+20,true),nl=dv.getUint16(p+28,true),el=dv.getUint16(p+30,true),cl=dv.getUint16(p+32,true),lho=dv.getUint32(p+42,true);
+    const name=TD.decode(u.subarray(p+46,p+46+nl));
+    const start=lho+30+dv.getUint16(lho+26,true)+dv.getUint16(lho+28,true);
+    files.set(name,{method,csize,start});p+=46+nl+el+cl;
+  }
+  return{has:n=>files.has(n),names:()=>[...files.keys()],
+    async read(name){const f=files.get(name);if(!f)return null;const d=u.subarray(f.start,f.start+f.csize);return f.method===0?d:inflateRaw(d)},
+    async text(name){const d=await this.read(name);return d?TD.decode(d):null}};
+}
+async function zipFiles(entries){
+  const parts=[],cd=[];let off=0;
+  const w16=(a,v)=>a.push(v&255,(v>>8)&255),w32=(a,v)=>a.push(v&255,(v>>8)&255,(v>>16)&255,(v>>>24)&255);
+  for(const{name,data}of entries){
+    const nm=TE.encode(name),crc=crc32(data);let comp=data,method=0;
+    if(data.length>64){try{const d=await deflateRaw(data);if(d.length<data.length){comp=d;method=8}}catch(e){}}
+    const h=[];w32(h,0x04034b50);w16(h,20);w16(h,0x0800);w16(h,method);w16(h,0);w16(h,0x21);w32(h,crc);w32(h,comp.length);w32(h,data.length);w16(h,nm.length);w16(h,0);
+    parts.push(new Uint8Array(h),nm,comp);
+    const c=[];w32(c,0x02014b50);w16(c,20);w16(c,20);w16(c,0x0800);w16(c,method);w16(c,0);w16(c,0x21);w32(c,crc);w32(c,comp.length);w32(c,data.length);w16(c,nm.length);w16(c,0);w16(c,0);w16(c,0);w16(c,0);w32(c,0);w32(c,off);
+    cd.push(new Uint8Array(c),nm);off+=h.length+nm.length+comp.length;
+  }
+  let cds=0;for(const x of cd)cds+=x.length;
+  const end=[];w32(end,0x06054b50);w16(end,0);w16(end,0);w16(end,entries.length);w16(end,entries.length);w32(end,cds);w32(end,off);w16(end,0);
+  const all=[...parts,...cd,new Uint8Array(end)];let tot=0;for(const x of all)tot+=x.length;
+  const out=new Uint8Array(tot);let o=0;for(const x of all){out.set(x,o);o+=x.length}return out;
+}
+/* ---------- XML helpers ---------- */
+const unesc=s=>s.replace(/&lt;/g,'<').replace(/&gt;/g,'>').replace(/&quot;/g,'"').replace(/&apos;/g,"'").replace(/&#(\d+);/g,(m,d)=>String.fromCodePoint(+d)).replace(/&#x([0-9a-f]+);/gi,(m,h)=>String.fromCodePoint(parseInt(h,16))).replace(/&amp;/g,'&');
+const esc=s=>String(s).replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F]/g,'').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
+const attr=(s,n)=>{const m=new RegExp('\\b'+n+'="([^"]*)"').exec(s);return m?unesc(m[1]):null};
+const colIdx=ref=>{let c=0;for(const ch of ref){const k=ch.charCodeAt(0);if(k<65||k>90)break;c=c*26+k-64}return c-1};
+const colName=i=>{let s='';i++;while(i>0){const m=(i-1)%26;s=String.fromCharCode(65+m)+s;i=Math.floor((i-1)/26)}return s};
+const tText=x=>{let o='',m;const re=/<t\b[^>]*>([\s\S]*?)<\/t>|<t\b[^>]*\/>/g;while((m=re.exec(x)))o+=m[1]?unesc(m[1]):'';return o};
+function fmtKind(id,code){
+  if(id>=14&&id<=17)return'd';if(id===22)return'dt';if((id>=18&&id<=21)||(id>=45&&id<=47))return't';
+  if(!code)return null;const c=code.replace(/"[^"]*"/g,'').replace(/\[[^\]]*\]/g,'').replace(/\\./g,'');
+  const hasD=/[yd]/i.test(c),hasT=/[hs]/i.test(c);return hasD&&hasT?'dt':hasD?'d':hasT?'t':null;
+}
+/* ---------- READ WORKBOOK ---------- */
+async function readWorkbook(buf){
+  const z=await unzip(buf);
+  const wbx=await z.text('xl/workbook.xml');if(!wbx)throw new Error('xl/workbook.xml missing - not an Excel workbook');
+  const rels=(await z.text('xl/_rels/workbook.xml.rels'))||'';
+  const relMap={};for(const m of rels.matchAll(/<Relationship\b[^>]*>/g)){const id=attr(m[0],'Id');let t=attr(m[0],'Target');if(id&&t)relMap[id]=t.startsWith('/')?t.slice(1):'xl/'+t}
+  const d1904=/<workbookPr\b[^>]*date1904="(1|true)"/.test(wbx);
+  const sst=[];const sx=await z.text('xl/sharedStrings.xml');
+  if(sx)for(const m of sx.matchAll(/<si\b[^>]*>([\s\S]*?)<\/si>|<si\s*\/>/g))sst.push(m[1]?tText(m[1].replace(/<rPh\b[\s\S]*?<\/rPh>/g,'')):'');
+  const nf={};const sty=(await z.text('xl/styles.xml'))||'';
+  for(const m of sty.matchAll(/<numFmt\b[^>]*>/g))nf[attr(m[0],'numFmtId')]=attr(m[0],'formatCode');
+  const xfK=[];const cx=/<cellXfs\b[^>]*>([\s\S]*?)<\/cellXfs>/.exec(sty);
+  if(cx)for(const m of cx[1].matchAll(/<xf\b[^>]*?(?:\/>|>)/g)){const id=+attr(m[0],'numFmtId')||0;xfK.push(fmtKind(id,nf[id]))}
+  const sheets=[];
+  for(const m of wbx.matchAll(/<sheet\b[^>]*>/g)){
+    const name=attr(m[0],'name'),rid=attr(m[0],'r:id')||attr(m[0],'id'),path=relMap[rid];
+    if(!path||!z.has(path))continue;
+    const x=await z.text(path);const rows=[];let maxC=0;
+    for(const cm of x.matchAll(/<c\b([^>]*?)(?:\/>|>([\s\S]*?)<\/c>)/g)){
+      const a=cm[1],ref=attr(a,'r');if(!ref)continue;const t=attr(a,'t'),si=attr(a,'s'),b=cm[2]||'';
+      const r=+/\d+/.exec(ref)[0],c=colIdx(ref);let v;
+      const vm=/<v>([\s\S]*?)<\/v>/.exec(b);
+      if(t==='s'){if(vm)v=sst[+vm[1]]}
+      else if(t==='inlineStr'){v=tText(b)}
+      else if(t==='str'||t==='e'){if(vm)v=unesc(vm[1])}
+      else if(t==='b'){if(vm)v=vm[1]==='1'}
+      else if(vm&&vm[1]!==''){v=Number(vm[1]);const k=si!=null?xfK[+si]:null;if(k)v={n:v+(d1904&&k!=='t'?1462:0),k}}
+      if(v===undefined||v==='')continue;
+      (rows[r]||(rows[r]=[]))[c]=v;if(c+1>maxC)maxC=c+1;
+    }
+    sheets.push({name,rows,maxC,nRows:rows.length-1});
+  }
+  return{sheets};
+}
+/* ---------- STYLES / SHEETS ---------- */
+class Styles{
+  constructor(){this.fonts=[];this.fills=['<fill><patternFill patternType="none"/></fill>','<fill><patternFill patternType="gray125"/></fill>'];this.borders=['<border><left/><right/><top/><bottom/><diagonal/></border>'];this.nfs=[];this.xfs=[];this.cache=new Map();this.get({})}
+  _idx(arr,x){let i=arr.indexOf(x);if(i<0){arr.push(x);i=arr.length-1}return i}
+  get(o){
+    const k=JSON.stringify(o);if(this.cache.has(k))return this.cache.get(k);
+    const f=`<font>${o.b?'<b/>':''}${o.i?'<i/>':''}<sz val="${o.sz||10}"/><name val="${o.fn||'Arial'}"/></font>`;
+    const fi=this._idx(this.fonts,f);
+    const fl=o.fill?this._idx(this.fills,`<fill><patternFill patternType="solid"><fgColor rgb="FF${o.fill}"/><bgColor indexed="64"/></patternFill></fill>`):0;
+    const bd=o.bd?this._idx(this.borders,'<border><left style="thin"><color auto="1"/></left><right style="thin"><color auto="1"/></right><top style="thin"><color auto="1"/></top><bottom style="thin"><color auto="1"/></bottom><diagonal/></border>'):0;
+    let nf=0;if(o.nf==='@')nf=49;else if(o.nf){const i=this.nfs.indexOf(o.nf);nf=164+(i<0?this.nfs.push(o.nf)-1:i)}
+    const al=(o.al||o.wrap)?`<alignment${o.al?` horizontal="${o.al}" vertical="center"`:''}${o.wrap?' wrapText="1"':''}/>`:'';
+    this.xfs.push(`<xf numFmtId="${nf}" fontId="${fi}" fillId="${fl}" borderId="${bd}" xfId="0" applyFont="1"${nf?' applyNumberFormat="1"':''}${fl?' applyFill="1"':''}${bd?' applyBorder="1"':''}${al?' applyAlignment="1">'+al+'</xf>':'/>'}`);
+    const id=this.xfs.length-1;this.cache.set(k,id);return id;
+  }
+  xml(){return`<?xml version="1.0" encoding="UTF-8" standalone="yes"?><styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">`+
+    (this.nfs.length?`<numFmts count="${this.nfs.length}">${this.nfs.map((c,i)=>`<numFmt numFmtId="${164+i}" formatCode="${esc(c)}"/>`).join('')}</numFmts>`:'')+
+    `<fonts count="${this.fonts.length}">${this.fonts.join('')}</fonts><fills count="${this.fills.length}">${this.fills.join('')}</fills><borders count="${this.borders.length}">${this.borders.join('')}</borders><cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs><cellXfs count="${this.xfs.length}">${this.xfs.join('')}</cellXfs><cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles></styleSheet>`}
+}
+const KFMT={d:'yyyy\\-mm\\-dd',t:'hh:mm:ss',dt:'yyyy\\-mm\\-dd\\ hh:mm:ss'};
+class Sheet{
+  constructor(name){this.name=name;this.rows=new Map();this.merges=[];this.cols=[];this.heights=new Map();this.drawing=null}
+  set(r,c,v,s,f){let row=this.rows.get(r);if(!row){row=new Map();this.rows.set(r,row)}row.set(c,{v,s:s||0,f})}
+  merge(r1,c1,r2,c2){this.merges.push(colName(c1)+r1+':'+colName(c2)+r2)}
+  xml(sst){
+    const o=['<?xml version="1.0" encoding="UTF-8" standalone="yes"?><worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheetViews><sheetView workbookViewId="0"/></sheetViews><sheetFormatPr defaultRowHeight="12.8"/>'];
+    if(this.cols.length)o.push('<cols>'+this.cols.map(([a,b,w])=>`<col min="${a+1}" max="${b+1}" width="${w}" customWidth="1"/>`).join('')+'</cols>');
+    o.push('<sheetData>');
+    for(const r of [...this.rows.keys()].sort((a,b)=>a-b)){
+      const row=this.rows.get(r),h=this.heights.get(r);
+      o.push(`<row r="${r}"${h?` ht="${h}" customHeight="1"`:''}>`);
+      for(const c of [...row.keys()].sort((a,b)=>a-b)){
+        const{v,s,f}=row.get(c),ref=colName(c)+r,sa=s?` s="${s}"`:'';
+        if(f!==undefined){o.push(typeof v==='number'?`<c r="${ref}"${sa}><f>${esc(f)}</f><v>${v}</v></c>`:`<c r="${ref}"${sa} t="str"><f>${esc(f)}</f><v>${esc(v)}</v></c>`)}
+        else if(v===undefined||v===null||v==='')o.push(`<c r="${ref}"${sa}/>`);
+        else if(typeof v==='number')o.push(`<c r="${ref}"${sa}><v>${v}</v></c>`);
+        else if(typeof v==='boolean')o.push(`<c r="${ref}"${sa} t="b"><v>${v?1:0}</v></c>`);
+        else o.push(`<c r="${ref}"${sa} t="s"><v>${sst(String(v))}</v></c>`);
+      }
+      o.push('</row>');
+    }
+    o.push('</sheetData>');
+    if(this.merges.length)o.push(`<mergeCells count="${this.merges.length}">${this.merges.map(m=>`<mergeCell ref="${m}"/>`).join('')}</mergeCells>`);
+    o.push('<pageMargins left="0.7" right="0.7" top="0.75" bottom="0.75" header="0.3" footer="0.3"/>');
+    if(this.drawing)o.push('<drawing r:id="rId1"/>');
+    o.push('</worksheet>');return o.join('');
+  }
+}
+/* ---------- CHART / DRAWING XML ---------- */
+const A='xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main"';
+const rpr=(sz,b,col)=>`<a:solidFill><a:srgbClr val="${col}"/></a:solidFill><a:latin typeface="Arial"/>`;
+const ctitle=(t,sz,b,rot)=>`<c:title><c:tx><c:rich><a:bodyPr${rot?` rot="${rot}" vert="horz"`:''}/><a:lstStyle/><a:p><a:pPr><a:defRPr sz="${sz}" b="${b}"/></a:pPr><a:r><a:rPr lang="en-US" sz="${sz}" b="${b}">${rpr(sz,b,'262626')}</a:rPr><a:t>${esc(t)}</a:t></a:r></a:p></c:rich></c:tx><c:overlay val="0"/></c:title>`;
+const ctx=sz=>`<c:txPr><a:bodyPr/><a:lstStyle/><a:p><a:pPr><a:defRPr sz="${sz}" b="0">${rpr(sz,0,'404040')}</a:defRPr></a:pPr><a:endParaRPr lang="en-US"/></a:p></c:txPr>`;
+const ln=(col,w)=>`<a:ln w="${w}"><a:solidFill><a:srgbClr val="${col}"/></a:solidFill></a:ln>`;
+const ml=(o,t)=>`<c:layout><c:manualLayout>${t?'<c:layoutTarget val="inner"/>':''}<c:xMode val="edge"/><c:yMode val="edge"/><c:x val="${o[0]}"/><c:y val="${o[1]}"/><c:w val="${o[2]}"/><c:h val="${o[3]}"/></c:manualLayout></c:layout>`;
+function chartXml(sheet,last,title){
+  const q="'"+sheet.replace(/'/g,"''")+"'";
+  const ser=(i,col,color)=>`<c:ser><c:idx val="${i}"/><c:order val="${i}"/><c:tx><c:strRef><c:f>${esc(q)}!$${col}$1</c:f></c:strRef></c:tx><c:spPr>${ln(color,31750).replace('<a:ln ','<a:ln cap="rnd" ')}</c:spPr><c:marker><c:symbol val="none"/></c:marker><c:xVal><c:numRef><c:f>${esc(q)}!$E$2:$E$${last}</c:f></c:numRef></c:xVal><c:yVal><c:numRef><c:f>${esc(q)}!$${col}$2:$${col}$${last}</c:f></c:numRef></c:yVal><c:smooth val="0"/></c:ser>`;
+  const ax=(id,cross,pos,orient,grid,ttl,rot)=>`<c:valAx><c:axId val="${id}"/><c:scaling><c:orientation val="${orient}"/></c:scaling><c:delete val="0"/><c:axPos val="${pos}"/>${grid?`<c:majorGridlines><c:spPr>${ln('D9D9D9',9525)}</c:spPr></c:majorGridlines>`:''}${ctitle(ttl,1000,1,rot)}<c:numFmt formatCode="0" sourceLinked="0"/><c:majorTickMark val="out"/><c:minorTickMark val="none"/><c:tickLblPos val="nextTo"/><c:spPr>${ln('7F7F7F',9525)}</c:spPr>${ctx(1000)}<c:crossAx val="${cross}"/><c:crosses val="autoZero"/><c:crossBetween val="midCat"/></c:valAx>`;
+  return`<?xml version="1.0" encoding="UTF-8" standalone="yes"?><c:chartSpace xmlns:c="http://schemas.openxmlformats.org/drawingml/2006/chart" ${A} xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><c:roundedCorners val="0"/><c:chart>${ctitle(title,1400,1)}<c:autoTitleDeleted val="0"/><c:plotArea>${ml([0.046,0.127,0.906,0.769],1)}<c:scatterChart><c:scatterStyle val="lineMarker"/><c:varyColors val="0"/>${ser(0,'G','FF420E')}${ser(1,'F','158466')}<c:axId val="50010"/><c:axId val="50020"/></c:scatterChart>${ax(50010,50020,'b','maxMin',0,'Target Distance (m)')}${ax(50020,50010,'r','minMax',1,'Speed (kmph)','-5400000')}<c:spPr><a:solidFill><a:srgbClr val="FFFFFF"/></a:solidFill>${ln('BFBFBF',9525)}</c:spPr></c:plotArea><c:legend><c:legendPos val="r"/>${ml([0.77,0.15,0.17,0.12])}<c:overlay val="1"/>${ctx(1200)}</c:legend><c:plotVisOnly val="1"/><c:dispBlanksAs val="gap"/></c:chart><c:spPr><a:solidFill><a:srgbClr val="FFFFFF"/></a:solidFill>${ln('D9D9D9',9525)}</c:spPr></c:chartSpace>`;
+}
+function drawingXml(p){const E=v=>Math.round(v*360000);
+  return`<?xml version="1.0" encoding="UTF-8" standalone="yes"?><xdr:wsDr xmlns:xdr="http://schemas.openxmlformats.org/drawingml/2006/spreadsheetDrawing" ${A}><xdr:absoluteAnchor><xdr:pos x="${E(p.x)}" y="${E(p.y)}"/><xdr:ext cx="${E(p.w)}" cy="${E(p.h)}"/><xdr:graphicFrame macro=""><xdr:nvGraphicFramePr><xdr:cNvPr id="2" name="Chart 1"/><xdr:cNvGraphicFramePr/></xdr:nvGraphicFramePr><xdr:xfrm><a:off x="0" y="0"/><a:ext cx="0" cy="0"/></xdr:xfrm><a:graphic><a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/chart"><c:chart xmlns:c="http://schemas.openxmlformats.org/drawingml/2006/chart" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships" r:id="rId1"/></a:graphicData></a:graphic></xdr:graphicFrame><xdr:clientData/></xdr:absoluteAnchor></xdr:wsDr>`}
+/* ---------- KAVACH LOGIC ---------- */
+const num=v=>typeof v==='number'?v:(v&&typeof v==='object'?v.n:(v===undefined||v===''||v===null?NaN:Number(v)));
+const n0=v=>{const x=num(v);return isNaN(x)?0:x};
+const BRAKE=new Set(['FSB','NSB','EB']);
+const DEF={pre:10,gap:200,minStart:3,stopMaxD:150,loopMaxVt:60,tol:2,up:'REV',dn:'FWD'};
+function sheetByHeaders(wb,need){
+  let best=null;
+  for(const sh of wb.sheets){const h=sh.rows[1]||[],m={};h.forEach((v,i)=>{if(typeof v==='string')m[v.trim().toLowerCase()]=i});
+    const miss=need.filter(k=>m[k]===undefined);if(!best||miss.length<best.miss.length)best={sh,m,miss};if(!miss.length)break}
+  return best;
+}
+function loadSHM(wb){
+  const need=['date','time','cur station id','traffic dir','brk stat','v target','d target','avg speed'];
+  const b=sheetByHeaders(wb,need);
+  if(!b||b.miss.length)throw new Error('SHM sheet not recognised. Row 1 must contain: '+need.join(', ')+(b?'. Missing: '+b.miss.join(', '):''));
+  const{sh,m}=b,D=[];
+  for(let r=2;r<sh.rows.length;r++){const x=sh.rows[r];if(!x)continue;
+    const brk=String(x[m['brk stat']]??'').trim();if(brk===''&&isNaN(num(x[m['avg speed']])))continue;
+    const tv=x[m['time']];
+    D.push({r,sid:n0(x[m['cur station id']]),dir:String(x[m['traffic dir']]??'').trim(),brk,vt:n0(x[m['v target']]),dt:n0(x[m['d target']]),sp:n0(x[m['avg speed']]),time:typeof tv==='string'?tv:''});
+  }
+  if(D.length<20)throw new Error('SHM sheet has too few data rows ('+D.length+')');
+  return{sh,m,D,ridx:new Map(D.map((d,i)=>[d.r,i]))};
+}
+function loadSIM(wb){
+  const b=sheetByHeaders(wb,['station id','station code','station name']);
+  if(!b||b.miss.length)throw new Error('SIM report: a sheet with columns Station ID, Station Name, Station Code was not found'+(b?' (missing: '+b.miss.join(', ')+')':''));
+  const byCode=new Map(),byId=new Map();
+  for(let r=2;r<b.sh.rows.length;r++){const x=b.sh.rows[r];if(!x)continue;
+    const id=num(x[b.m['station id']]),code=String(x[b.m['station code']]??'').trim().toUpperCase(),name=String(x[b.m['station name']]??'').trim();
+    if(isNaN(id)||!code)continue;if(!byCode.has(code))byCode.set(code,{id,name,ids:[id]});else byCode.get(code).ids.push(id);byId.set(id,{code,name})}
+  if(!byCode.size)throw new Error('SIM report has no station rows');
+  return{byCode,byId};
+}
+async function readODS(buf){
+  const z=await unzip(buf),x=await z.text('content.xml');if(!x)throw new Error('Not a valid .ods file');
+  const lines=[];
+  for(const c of x.matchAll(/<table:table-cell\b[^>]*?(?:\/>|>([\s\S]*?)<\/table:table-cell>)/g)){
+    if(!c[1])continue;
+    for(const p of c[1].matchAll(/<text:p\b[^>]*>([\s\S]*?)<\/text:p>/g)){
+      const t=unesc(p[1].replace(/<text:s[^>]*\/>/g,' ').replace(/<text:line-break\s*\/>/g,'\n').replace(/<[^>]+>/g,''));
+      t.split('\n').map(s=>s.trim()).filter(Boolean).forEach(s=>lines.push(s));
+    }
+  }
+  return lines;
+}
+async function readScenarioFile(name,buf){
+  if(/\.ods$/i.test(name))return readODS(buf);
+  if(/\.(xlsx|xls|xlsm)$/i.test(name)){const wb=await readWorkbook(buf),o=[];
+    for(const sh of wb.sheets)sh.rows.forEach(r=>r&&r.forEach(v=>{if(typeof v==='string')v.split(/\r?\n/).forEach(s=>{s=s.trim();if(s)o.push(s)})}));return o}
+  return TD.decode(new Uint8Array(buf)).split(/\r?\n/).map(s=>s.trim()).filter(Boolean);
+}
+function parseScenario(lines){
+  const tests=[],manual=[];
+  for(const ln of lines){
+    const mm=/Manual\s+(EB|FSB)\b/i.exec(ln);
+    if(mm){const tm=/(\d{1,2})[:.](\d{2})\s*(?:hrs|hr|h)?/i.exec(ln);manual.push({kind:mm[1].toUpperCase(),min:tm?(+tm[1])*60+(+tm[2]):null,timeText:tm?tm[1]+':'+tm[2]:'',text:ln});continue}
+    const m=/^\s*([A-Za-z][A-Za-z0-9\/\-]*)\s+(UP|DN|DOWN)\b.*?\b(SPAD|TURNOUT|LOOP)/i.exec(ln);
+    if(!m)continue;
+    const g=re=>{const x=re.exec(ln);return x?parseFloat(x[1]):null};
+    tests.push({code:m[1].toUpperCase(),dir:/^UP$/i.test(m[2])?'Up':'Dn',kind:/SPAD/i.test(m[3])?'spad':'loop',
+      speed:g(/speed\s*(\d+(?:\.\d+)?)\s*kmph/i),fsb:g(/FSB applied\s*(\d+(?:\.\d+)?)\s*m/i),stop:g(/stopped\s*(\d+(?:\.\d+)?)\s*m/i),turn:g(/with\s*(\d+(?:\.\d+)?)\s*kmph/i),text:ln});
+  }
+  return{tests,manual};
+}
+/* ---- brake clusters ---- */
+function episodesOf(D,a,b){const eps=[];let i=a;while(i<=b){if(BRAKE.has(D[i].brk)){let j=i;while(j+1<=b&&BRAKE.has(D[j+1].brk))j++;eps.push([i,j]);i=j+1}else i++}return eps}
+function finalStop(D,f){
+  const n=D.length;let z=-1;for(let k=f;k<Math.min(n,f+900);k++){if(D[k].sp===0){z=k;break}}
+  if(z<0)return -1;let best=z,lastD=D[z].dt;
+  for(let k=z;k<Math.min(n,z+400);k++){if(D[k].sp>25||D[k].dt>lastD+30)break;if(D[k].sp===0&&k>0&&D[k-1].sp>0&&D[k].dt<=lastD+1){best=k;lastD=D[k].dt}}
+  return best;
+}
+function loopEnd(D,f){const v0=D[f].vt;for(let k=f+1;k<Math.min(D.length,f+1500);k++){if(D[k].vt!==v0)return D[k-1].dt<=30?k-1:-1}return -1}
+function findClusters(D,dirName,P){
+  const eps=episodesOf(D,0,D.length-1).filter(e=>D[e[0]].sp>P.minStart&&D[e[0]].dir===dirName),cl=[];
+  for(const e of eps){
+    const c=cl[cl.length-1];
+    if(c){const pe=c.eps[c.eps.length-1];
+      let ok=D[e[0]].dt<=D[pe[1]].dt+5&&D[e[0]].vt===D[c.eps[0][0]].vt&&e[0]-pe[1]<=P.gap;
+      if(ok)for(let k=pe[1];k<e[0];k++){if(D[k].sp===0&&D[k].dt>P.stopMaxD){ok=false;break}}
+      if(ok){c.eps.push(e);continue}}
+    cl.push({eps:[e]});
+  }
+  for(const c of cl){
+    c.f=c.eps[0][0];c.v0=D[c.f].sp;c.D0=D[c.f].dt;c.vt=D[c.f].vt;c.ok=false;
+    if(c.vt===0){c.type='spad';const z=finalStop(D,c.f);if(z>=0&&D[z].dt<=P.stopMaxD){c.ok=true;c.end=z;c.refSid=D[z].sid}}
+    else if(c.vt<=P.loopMaxVt){c.type='loop';const k=loopEnd(D,c.f);if(k>=0){c.ok=true;c.end=k;c.refSid=D[k].sid}}
+  }
+  return cl;
+}
+function matchTests(D,tests,cl){
+  const used=new Set(),out=[];
+  for(const t of tests){
+    let best=null;
+    cl.forEach((c,i)=>{if(used.has(i)||!c.ok||c.type!==t.kind||t.id==null)return;
+      const sc=Math.min(...(t.ids||[t.id]).map(id=>c.refSid===id?0:c.refSid===id-1?1:99));if(sc>1)return;
+      const key=[sc,t.speed?Math.abs(c.v0-t.speed):0,i];
+      if(!best||key[0]<best.key[0]||(key[0]===best.key[0]&&(key[1]<best.key[1]||(key[1]===best.key[1]&&key[2]<best.key[2]))))best={i,key}});
+    if(best){used.add(best.i);out.push({t,c:cl[best.i]})}else out.push({t,c:null});
+  }
+  return out;
+}
+const tmin=s=>{const m=/^(\d+):(\d+)/.exec(s||'');return m?(+m[1])*60+(+m[2]):null};
+function matchManual(D,manual,P){
+  const eps=episodesOf(D,0,D.length-1),res=[];
+  for(const mn of manual){
+    let best=null;
+    if(mn.min!==null)for(const e of eps){const tm=tmin(D[e[0]].time);if(tm===null)continue;const df=Math.abs(tm-mn.min);if(df<=P.tol&&(!best||df<best.df))best={e,df}}
+    res.push({m:mn,e:best?best.e:null});
+  }
+  return res;
+}
+/* ---- window analysis ---- */
+function winInfo(D,s,e,kind){
+  const eps=episodesOf(D,s,e).map(([a,b])=>({a,b:Math.min(b+1,e)}));
+  const f=eps.length?eps[0].a:s,stops=[];let lz=-99;
+  for(let i=f;i<=e;i++){if(D[i].sp===0){if(i-lz>6)stops.push(i);lz=i}}
+  return{eps,stops,kind,s,e};
+}
+/* ---------- BUILD ---------- */
+async function buildKavach(shm,items,opt){
+  const{D,sh,m}=shm,S=new Styles(),sstList=[],sstMap=new Map();
+  const sst=s=>{let i=sstMap.get(s);if(i===undefined){i=sstList.length;sstList.push(s);sstMap.set(s,i)}return i};
+  const YEL='FFFF00',GRN='00B050',styCache={};
+  const st=(k,fill,extra)=>{const key=(k||'')+'|'+(fill||'')+'|'+(extra?JSON.stringify(extra):'');return styCache[key]||(styCache[key]=S.get({nf:k?KFMT[k]:undefined,fill,...(extra||{})}))};
+  const maxC=sh.maxC,used=new Set(['total data','braking v&d']);
+  const uniq=n=>{n=n.replace(/[\[\]:*?\/\\]/g,'_').slice(0,31);const b=n;let i=2;while(used.has(n.toLowerCase())){const s='_'+i++;n=b.slice(0,31-s.length)+s}used.add(n.toLowerCase());return n};
+  const out=[];
+  const copyRows=(o,rows,hl,gr)=>{ // rows: source row numbers
+    const hdr=sh.rows[1]||[];for(let c=0;c<maxC;c++)if(hdr[c]!==undefined)o.set(1,c,hdr[c],st(null,null,{b:1}));
+    rows.forEach((sr,k)=>{const row=sh.rows[sr];if(!row)return;const fill=hl.has(k)?YEL:gr.has(k)?GRN:null,cm=fill?maxC:row.length;
+      for(let c=0;c<cm;c++){const v=row[c];if(v===undefined&&!fill)continue;let kk=null,val=v;if(v&&typeof v==='object'){kk=v.k;val=v.n}o.set(k+2,c,val,st(kk,fill))}});
+    o.cols=[[0,0,11],[1,1,9],[2,Math.max(10,maxC-1),10]];
+  };
+  const td=new Sheet('Total Data');const all=[];for(let r=1;r<sh.rows.length;r++)if(sh.rows[r])all.push(r);
+  {const hdr=sh.rows[1]||[];for(let c=0;c<maxC;c++)if(hdr[c]!==undefined)td.set(1,c,hdr[c],st(null,null,{b:1}));
+   for(const r of all){if(r===1)continue;const row=sh.rows[r];for(let c=0;c<row.length;c++){const v=row[c];if(v===undefined)continue;let kk=null,val=v;if(v&&typeof v==='object'){kk=v.k;val=v.n}td.set(r,c,val,st(kk,null))}}
+   td.cols=[[0,0,11],[1,1,9],[2,Math.max(10,maxC-1),10]];}
+  out.push(td);
+  const graphs=[],vdItems=[];
+  for(const it of items){
+    if(!it.include)continue;
+    const s=it.s,e=it.e,w=winInfo(D,s,e,it.kind),hl=new Set(),gr=new Set();
+    w.eps.forEach(p=>{hl.add(p.a-s);hl.add(p.b-s)});
+    if(it.kind==='spad')w.stops.forEach(i=>gr.add(i-s));if(it.kind==='loop')gr.add(e-s);
+    const rows=[];for(let i=s;i<=e;i++)rows.push(D[i].r);
+    const nm=uniq(it.sheetName),o=new Sheet(nm);copyRows(o,rows,hl,gr);out.push(o);
+    if(it.kind==='manual')continue;
+    const gname=uniq(nm.replace(/_(Up|Dn)$/,'')+'_Graph'),g=new Sheet(gname);
+    ['Date','Time','Brk Stat','V Target','D Target','Avg Speed','Brake'].forEach((h,c)=>g.set(1,c,h,st(null,null,{b:1})));
+    const cm=name=>m[name];
+    for(let i=s;i<=e;i++){const r=i-s+2,src=sh.rows[D[i].r],fill=hl.has(i-s)?YEL:gr.has(i-s)?GRN:null;
+      [['date'],['time'],['brk stat'],['v target'],['d target'],['avg speed']].forEach(([k],c)=>{const v=src[cm(k)];if(v===undefined&&!fill)return;let kk=null,val=v;if(v&&typeof v==='object'){kk=v.k;val=v.n}g.set(r,c,val,st(kk,fill))});
+      if(BRAKE.has(D[i].brk))g.set(r,6,D[i].sp,st(null,fill));else if(fill)g.set(r,6,undefined,st(null,fill))}
+    g.cols=[[0,6,10]];
+    g.set(35,8,'Yellow = Brake application / release'+(it.kind==='spad'?'   |   Green = Zero speed':'   |   Green = Turnout point (last row)'),S.get({i:1,sz:9}));
+    g.drawing={title:nm+(opt.titleSuffix?' '+opt.titleSuffix:''),last:e-s+2};
+    graphs.push(g);out.push(g);vdItems.push({it,w,gname,s,e});
+  }
+  /* Braking V&D */
+  const V=opt.heads,vd=new Sheet('Braking V&D');
+  const hdr=S.get({b:1,bd:1,al:'center',wrap:1}),cell=S.get({bd:1,al:'center',wrap:1}),cellM=S.get({bd:1,al:'center',wrap:1,nf:'0"m"'});
+  const q=n=>"'"+n.replace(/'/g,"''")+"'";let row=1;
+  const head=lastH=>{vd.set(row,2,V.c1,hdr);vd.set(row,3,undefined,hdr);vd.set(row,4,V.e1,hdr);vd.set(row,5,undefined,hdr);vd.set(row,6,V.g1,hdr);vd.set(row,7,undefined,hdr);
+    vd.merge(row,2,row,3);vd.merge(row,4,row,5);vd.merge(row,6,row,7);
+    [V.st,V.sg,V.sp,V.di,V.sp,V.di].forEach((h,c)=>vd.set(row+1,c,h,hdr));vd.set(row+1,6,lastH,hdr);vd.set(row+1,7,undefined,hdr);vd.merge(row+1,6,row+1,7);row+=2};
+  const block=(list,kind)=>{
+    for(const{it,w,gname,s,e}of list){
+      let eps=w.eps;if(!eps.length)continue;if(opt.mergeCycles&&eps.length>1)eps=[{a:eps[0].a,b:eps[eps.length-1].b}];
+      const n=eps.length,r0=row,G=q(gname),gr=i=>i-s+2;
+      eps.forEach((p,k)=>{const r=r0+k;
+        vd.set(r,2,Math.round(D[p.a].sp),cell,`ROUND(${G}!F${gr(p.a)},0)`);vd.set(r,3,D[p.a].dt,cell,`${G}!E${gr(p.a)}`);
+        vd.set(r,4,Math.round(D[p.b].sp),cell,`ROUND(${G}!F${gr(p.b)},0)`);vd.set(r,5,D[p.b].dt,cell,`${G}!E${gr(p.b)}`);
+        for(const c2 of[0,1,6,7])vd.set(r,c2,undefined,cell)});
+      vd.set(r0,0,it.code,cell);vd.set(r0,1,it.signal,cell);
+      if(kind==='spad'){const sr=w.stops[w.stops.length-1];if(sr!==undefined)vd.set(r0,6,D[sr].dt,cellM,`${G}!E${gr(sr)}`);else vd.set(r0,6,'',cell)}
+      else{const sp=Math.round(D[e].sp),ds=D[e].dt,tpl=opt.loopRemark;
+        const parts=tpl.split(/(\{speed\}|\{dist\})/).filter(Boolean);
+        const f=parts.map(p=>p==='{speed}'?`ROUND(${G}!F${gr(e)},0)`:p==='{dist}'?`${G}!E${gr(e)}`:'"'+p.replace(/"/g,'""')+'"').join('&');
+        vd.set(r0,6,tpl.replace('{speed}',sp).replace('{dist}',ds),cell,f);vd.heights.set(r0,42)}
+      if(n>1){vd.merge(r0,0,r0+n-1,0);vd.merge(r0,1,r0+n-1,1)}
+      vd.merge(r0,6,r0+n-1,7);row+=n;
+    }};
+  const sp=vdItems.filter(x=>x.it.kind==='spad'),lp=vdItems.filter(x=>x.it.kind==='loop');
+  if(sp.length){head(V.spadH);block(sp,'spad')}
+  if(lp.length){head(V.loopH);block(lp,'loop')}
+  vd.cols=[[0,0,11],[1,1,15],[2,5,12],[6,7,24]];
+  if(!sp.length&&!lp.length)vd.set(1,0,'No SPAD / Loopline tests selected',S.get({}));
+  out.push(vd);
+  return packageXlsx(out,S,sstList,sst,opt.pos);
+}
+async function packageXlsx(outSheets,S,sstList,sst,pos){
+  const ents=[],add=(n,s)=>ents.push({name:n,data:typeof s==='string'?TE.encode(s):s});
+  const ct=['<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/><Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/><Override PartName="/xl/sharedStrings.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sharedStrings+xml"/>'];
+  const wbRels=[],wbSheets=[];let ci=0;
+  outSheets.forEach((s,i)=>{const n=i+1;
+    if(s.drawing){ci++;s.drawingN=ci;
+      add(`xl/worksheets/_rels/sheet${n}.xml.rels`,`<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/drawing" Target="../drawings/drawing${ci}.xml"/></Relationships>`);
+      add(`xl/drawings/drawing${ci}.xml`,drawingXml(pos));
+      add(`xl/drawings/_rels/drawing${ci}.xml.rels`,`<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/chart" Target="../charts/chart${ci}.xml"/></Relationships>`);
+      add(`xl/charts/chart${ci}.xml`,chartXml(s.name,s.drawing.last,s.drawing.title));
+      ct.push(`<Override PartName="/xl/drawings/drawing${ci}.xml" ContentType="application/vnd.openxmlformats-officedocument.drawing+xml"/><Override PartName="/xl/charts/chart${ci}.xml" ContentType="application/vnd.openxmlformats-officedocument.drawingml.chart+xml"/>`)}
+    add(`xl/worksheets/sheet${n}.xml`,s.xml(sst));
+    ct.push(`<Override PartName="/xl/worksheets/sheet${n}.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>`);
+    wbRels.push(`<Relationship Id="rId${n}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet${n}.xml"/>`);
+    wbSheets.push(`<sheet name="${esc(s.name)}" sheetId="${n}" r:id="rId${n}"/>`)});
+  const N=outSheets.length;
+  wbRels.push(`<Relationship Id="rId${N+1}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/><Relationship Id="rId${N+2}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/sharedStrings" Target="sharedStrings.xml"/>`);
+  ct.push('</Types>');add('[Content_Types].xml',ct.join(''));
+  add('_rels/.rels','<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="xl/workbook.xml"/></Relationships>');
+  add('xl/workbook.xml',`<?xml version="1.0" encoding="UTF-8" standalone="yes"?><workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><bookViews><workbookView activeTab="0"/></bookViews><sheets>${wbSheets.join('')}</sheets><calcPr calcId="191029" fullCalcOnLoad="1"/></workbook>`);
+  add('xl/_rels/workbook.xml.rels',`<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">${wbRels.join('')}</Relationships>`);
+  add('xl/styles.xml',S.xml());
+  add('xl/sharedStrings.xml',`<?xml version="1.0" encoding="UTF-8" standalone="yes"?><sst xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" count="${sstList.length}" uniqueCount="${sstList.length}">${sstList.map(s=>`<si><t xml:space="preserve">${esc(s)}</t></si>`).join('')}</sst>`);
+  return{bytes:await zipFiles(ents),sheets:N,graphs:outSheets.filter(s=>s.drawing).length};
+}
+/* ---------- ANALYSE ALL ---------- */
+function analyseAll(shm,sim,sc,P){
+  const D=shm.D,items=[],typeName={spad:'SPAD',loop:'LLP'};
+  const tests=sc.tests.map(t=>{const x=sim.byCode.get(t.code);return{...t,id:x?x.id:null,ids:x?x.ids:[],stationName:x?x.name:''}});
+  const dirOf=d=>d==='Up'?P.up:P.dn;
+  const cache={};
+  const matched=[];
+  for(const dn of ['Up','Dn']){
+    const group=tests.filter(t=>t.dir===dn);if(!group.length)continue;
+    const cl=findClusters(D,dirOf(dn),P);matched.push(...matchTests(D,group,cl));
+  }
+  tests.forEach(t=>{
+    const mt=matched.find(x=>x.t===t),c=mt&&mt.c;
+    const it={kind:t.kind,code:t.code,dirName:t.dir,id:t.id,stationName:t.stationName,scen:t,sheetName:`${t.code}_${typeName[t.kind]}_${t.dir}`,signal:t.dir+(t.kind==='loop'?' Loop Line':' Home'),include:false,s:null,e:null,warn:[]};
+    if(t.id==null)it.warn.push('station code not found in SIM report');
+    else if(t.ids.length>1)it.warn.push('station code has several IDs in SIM report ('+t.ids.join(', ')+')');
+    else if(!c)it.warn.push('no matching brake event found for this station');
+    else{let s=c.f;const lim=Math.max(0,c.f-P.pre);if(c.type==='loop'){while(s>lim&&D[s-1].vt===c.vt)s--}else s=lim;it.s=s;it.e=c.end;it.include=true}
+    items.push(it);
+  });
+  const mm=matchManual(D,sc.manual,P);
+  mm.forEach(({m,e})=>{
+    const it={kind:'manual',code:'Manual '+m.kind,dirName:'',id:null,stationName:'',scen:m,sheetName:`Manual ${m.kind} Test`,signal:'',include:false,s:null,e:null,warn:[]};
+    if(!e)it.warn.push('no brake event within ±'+P.tol+' min of '+(m.timeText||'listed time'));
+    else{it.s=Math.max(0,e[0]-P.pre);it.e=Math.min(e[1]+1,D.length-1);it.include=true;it.mstatus=D[e[0]].brk;if(D[e[0]].brk!==m.kind)it.warn.push('data shows '+D[e[0]].brk+' status at '+D[e[0]].time)}
+    items.push(it);
+  });
+  return items;
+}
+function summarize(D,it){
+  if(it.s===null||it.e===null||it.s>it.e)return{text:'—',diff:[]};
+  const w=winInfo(D,it.s,it.e,it.kind),r=x=>Math.round(x),sc=it.scen,diff=[];
+  if(it.kind==='manual'){const p=w.eps[0];return{text:p?`${D[p.a].brk} at ${D[p.a].time}, ${r(D[p.a].sp)} kmph @ ${r(D[p.a].dt)} m`:'no brake rows',diff,w}}
+  if(!w.eps.length)return{text:'no brake rows in window',diff,w};
+  const a=w.eps[0].a,pct=(x,y)=>Math.abs(x-y)/Math.max(1,y);
+  let text=`${w.eps.length} brake cycle(s); first ${r(D[a].sp)} kmph @ ${r(D[a].dt)} m`;
+  if(sc.speed!=null&&pct(D[a].sp,sc.speed)>0.08)diff.push(`speed ${r(D[a].sp)} vs ${sc.speed}`);
+  if(sc.fsb!=null&&pct(D[a].dt,sc.fsb)>0.12)diff.push(`FSB distance ${r(D[a].dt)} vs ${sc.fsb}`);
+  if(it.kind==='spad'){const z=w.stops[w.stops.length-1];if(z!==undefined){text+=`; last stop @ ${r(D[z].dt)} m`;if(sc.stop!=null&&Math.abs(D[z].dt-sc.stop)>5)diff.push(`last stop ${r(D[z].dt)} m vs message ${sc.stop} m (first stop ${r(D[w.stops[0]].dt)} m)`)}else{text+='; no stop found';diff.push('no zero speed')}}
+  else{text+=`; turnout ${r(D[it.e].sp)} kmph, ${r(D[it.e].dt)} m before`;if(sc.turn!=null&&Math.abs(D[it.e].sp-sc.turn)>3)diff.push(`turnout speed ${r(D[it.e].sp)} vs ${sc.turn}`)}
+  return{text,diff,w};
+}
+if(typeof module!=='undefined')module.exports={readWorkbook,loadSHM,loadSIM,readScenarioFile,parseScenario,analyseAll,summarize,buildKavach,DEF,winInfo};
+
+</script>
+<script>
+/* ========== UI ========== */
+const $=id=>document.getElementById(id);
+const ST={shm:null,sim:null,lines:null,items:[],base:'kavach'};
+function say(id,type,text){const b=$(id);b.className='msg '+type;b.textContent=text;b.hidden=!text}
+const need=()=>typeof DecompressionStream==='undefined'||typeof CompressionStream==='undefined';
+async function readFile(f,okRe,label){
+  if(!f)return null;
+  if(!okRe.test(f.name))throw new Error(label+': unsupported file type ('+f.name+')');
+  if(f.size>120*1048576&&!confirm('Large file ('+Math.round(f.size/1048576)+' MB). Continue?'))return null;
+  return f.arrayBuffer();
+}
+async function onShm(f){
+  ST.shm=null;ST.items=[];$('prev').hidden=true;
+  try{
+    if(need())throw new Error('Browser too old: use a recent Chrome, Edge, Firefox (113+) or Safari (16.4+).');
+    const buf=await readFile(f,/\.xlsx$/i,'SHM file');if(!buf)return;say('m1','info','Reading SHM workbook...');
+    await new Promise(r=>setTimeout(r,20));
+    const shm=loadSHM(await readWorkbook(buf)),D=shm.D;ST.base=f.name.replace(/\.[^.]+$/,'');
+    ST.shm=shm;const dirs=[...new Set(D.map(d=>d.dir))].filter(Boolean).join(', ');
+    say('m1','ok',`SHM OK: ${D.length} rows, sheet "${shm.sh.name}", Traffic Dir values: ${dirs}.`);
+  }catch(e){console.error(e);say('m1','err',e.message)}
+  refreshGo();
+}
+async function onSim(f){
+  ST.sim=null;ST.items=[];$('prev').hidden=true;
+  try{
+    const buf=await readFile(f,/\.(xls|xlsx)$/i,'SIM report');if(!buf)return;
+    ST.sim=loadSIM(await readWorkbook(buf));
+    say('m2','ok',`SIM report OK: ${ST.sim.byCode.size} stations.`);
+  }catch(e){console.error(e);say('m2','err','SIM report: '+(/zip|Zip|xl\/workbook/.test(e.message)?'cannot read this .xls (save it as .xlsx and retry). ':'')+e.message)}
+  refreshGo();
+}
+async function onScen(f){
+  ST.lines=null;ST.items=[];$('prev').hidden=true;
+  try{
+    const buf=await readFile(f,/\.(ods|xlsx|xls|txt|csv)$/i,'Test scenario file');if(!buf)return;
+    ST.lines=await readScenarioFile(f.name,buf);scenInfo();
+  }catch(e){console.error(e);say('m3','err',e.message)}
+  refreshGo();
+}
+function scenLines(){const p=$('paste').value.trim();return p?p.split(/\r?\n/).map(s=>s.trim()).filter(Boolean):ST.lines}
+function scenInfo(){
+  const L=scenLines();if(!L){say('m3','','');return}
+  const sc=parseScenario(L);
+  if(!sc.tests.length)say('m3','err','No test lines found. A test line looks like: "NNW UP Home Spad test: ..." or "LBN UP Turnout test: ...".');
+  else say('m3','ok',`${sc.tests.length} tests (${sc.tests.filter(t=>t.kind==='spad').length} SPAD, ${sc.tests.filter(t=>t.kind==='loop').length} Loopline) and ${sc.manual.length} manual test lines recognised.`);
+}
+function refreshGo(){$('analyse').disabled=!(ST.shm&&ST.sim&&scenLines()&&parseScenario(scenLines()).tests.length)}
+function params(){
+  const up=$('dirUp').value;return{...DEF,pre:Math.max(0,parseInt($('pre').value)||0),tol:parseFloat($('tol').value)||2,up,dn:up==='REV'?'FWD':'REV'};
+}
+function analyse(){
+  try{
+    const sc=parseScenario(scenLines());ST.P=params();
+    ST.items=analyseAll(ST.shm,ST.sim,sc,ST.P);renderTable();$('prev').hidden=false;
+    const ok=ST.items.filter(i=>i.include).length;
+    say('m4',ok===ST.items.length?'ok':'info',`${ok} of ${ST.items.length} tests matched. Check warnings below, edit rows/names if needed, then generate.`);
+  }catch(e){console.error(e);say('m4','err','Analysis failed: '+e.message)}
+}
+const rowToIdx=r=>{const D=ST.shm.D;let lo=0,hi=D.length-1;while(lo<hi){const m=(lo+hi)>>1;if(D[m].r<r)lo=m+1;else hi=m}return D[lo].r>=r?lo:-1};
+function mk(tag,props,kids){const e=document.createElement(tag);Object.assign(e,props||{});(kids||[]).forEach(k=>e.appendChild(k));return e}
+function renderTable(){
+  const tb=$('tbody');tb.innerHTML='';const D=ST.shm.D;
+  ST.items.forEach(it=>{
+    const tr=document.createElement('tr');
+    const cb=mk('input',{type:'checkbox',checked:it.include,disabled:it.s===null});cb.onchange=()=>{it.include=cb.checked;count()};
+    const name=mk('input',{value:it.sheetName});name.oninput=()=>it.sheetName=name.value;
+    const sig=mk('input',{value:it.signal,disabled:it.kind==='manual'});sig.oninput=()=>it.signal=sig.value;
+    const sIn=mk('input',{type:'number',value:it.s!==null?D[it.s].r:''}),eIn=mk('input',{type:'number',value:it.e!==null?D[it.e].r:''});
+    const info=mk('td',{className:'ev'});
+    const upd=()=>{
+      const a=sIn.value===''?-1:rowToIdx(+sIn.value),b=eIn.value===''?-1:rowToIdx(+eIn.value);
+      if(a>=0&&b>=0&&a<b){it.s=a;it.e=b;cb.disabled=false;if(it.warn.some(w=>/no matching|no brake event/.test(w))){it.warn=[];it.include=true;cb.checked=true}}else{it.s=null;it.e=null;it.include=false;cb.checked=false;cb.disabled=true}
+      info.innerHTML='';const s=summarize(D,it);info.appendChild(mk('div',{textContent:s.text}));
+      [...it.warn,...s.diff].forEach(w=>info.appendChild(mk('div',{className:'warn',textContent:'⚠ '+w})));
+      if(it.scen&&it.kind!=='manual')info.appendChild(mk('div',{className:'sc',textContent:'Message: '+[it.scen.speed!=null?it.scen.speed+' kmph':'',it.scen.fsb!=null?'FSB '+it.scen.fsb+' m':'',it.scen.stop!=null?'stopped '+it.scen.stop+' m':'',it.scen.turn!=null?'turnout '+it.scen.turn+' kmph':''].filter(Boolean).join(', ')}));
+      count();
+    };
+    sIn.onchange=upd;eIn.onchange=upd;
+    const lab=it.kind==='manual'?it.code:`${it.code} ${it.kind==='spad'?'SPAD':'Loopline'} ${it.dirName}`;
+    const cells=[mk('td',{},[cb]),mk('td',{className:'nm',textContent:lab}),mk('td',{className:'ev',textContent:it.id!=null?it.id+(it.stationName?' · '+it.stationName:''):(it.kind==='manual'?'—':'not in SIM')}),mk('td',{},[name]),mk('td',{},[sig]),mk('td',{},[sIn]),mk('td',{},[eIn]),info];
+    cells.forEach(c=>tr.appendChild(c));tb.appendChild(tr);upd();
+  });
+  count();
+}
+function count(){const n=ST.items.filter(i=>i.include).length,g=ST.items.filter(i=>i.include&&i.kind!=='manual').length;$('count').textContent=`${n} tests selected, ${g} graph sheets will be created.`;$('go').disabled=!n}
+async function generate(){
+  try{
+    const n=id=>parseFloat($(id).value),pos={x:n('px'),y:n('py'),w:n('pw'),h:n('ph')};
+    if(Object.values(pos).some(v=>!isFinite(v)||v<0)||pos.w<5||pos.h<4)throw new Error('Chart position / size values are invalid (cm).');
+    const bad=ST.items.find(i=>i.include&&!i.sheetName.trim());if(bad)throw new Error('Sheet name is empty for '+bad.code);
+    say('m5','info','Building workbook...');$('go').disabled=true;await new Promise(r=>setTimeout(r,30));
+    const opt={pos,titleSuffix:$('tsuf').value.trim(),mergeCycles:$('merge').checked,loopRemark:$('lrem').value||'Loco Speed reduced to {speed}kmph at a distance of {dist}m before commencement of Turnout point',
+      heads:{c1:'Commencement of Braking',e1:'Release of Braking',g1:'Remarks',st:'Station',sg:'Signal',sp:'Speed',di:'Distance',spadH:$('rh1').value,loopH:$('rh2').value}};
+    const r=await buildKavach(ST.shm,ST.items,opt);
+    const a=mk('a',{href:URL.createObjectURL(new Blob([r.bytes],{type:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'})),download:ST.base+'_analysis.xlsx'});
+    document.body.appendChild(a);a.click();setTimeout(()=>{URL.revokeObjectURL(a.href);a.remove()},4000);
+    say('m5','ok',`Done: ${r.graphs} graph sheets, ${r.sheets} sheets in total. Downloaded ${a.download} (${(r.bytes.length/1048576).toFixed(1)} MB).`);
+  }catch(e){console.error(e);say('m5','err','Build failed: '+e.message)}
+  finally{count()}
+}
+if(typeof document!=='undefined'&&document.getElementById('f1')){
+  $('f1').addEventListener('change',e=>onShm(e.target.files[0]));
+  $('f2').addEventListener('change',e=>onSim(e.target.files[0]));
+  $('f3').addEventListener('change',e=>onScen(e.target.files[0]));
+  $('paste').addEventListener('input',()=>{scenInfo();refreshGo()});
+  $('analyse').addEventListener('click',analyse);$('go').addEventListener('click',generate);
+}
+
+</script></body></html>
